@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Інтерактивний довідник реквізитів документів за ДСТУ 4163:2020</title>
+    <!-- Підключення Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Підключення шрифтів Inter для інтерфейсу та каліграфічного шрифту для підписів -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* Базові стилі інтерфейсу */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            overflow-x: hidden;
+        }
+
+        /* Контейнер для масштабування аркуша А4 на менших екранах */
+        .a4-viewport {
+            width: 100%;
+            overflow-x: auto;
+            padding: 1.5rem 0.75rem 4rem 0.75rem;
+            display: flex;
+            justify-content: center;
+        }
+
+        /* Реалістичний аркуш формату А4 у пропорційному масштабі:
+           210 мм × 297 мм -> масштаб 1 мм ≈ 3.8 px -> 798 px × 1128.6 px
+           Поля за п. 6.2 ДСТУ 4163:2020:
+           ліве — 30 мм (114 px), праве — 10 мм (38 px),
+           верхнє — 20 мм (76 px), нижнє — 20 мм (76 px).
+           Робоча зона ширини тексту: 210 - 30 - 10 = 170 мм (646 px).
+        */
+        .a4-sheet {
+            width: 798px;
+            min-width: 798px;
+            min-height: 1129px;
+            background-color: #ffffff;
+            box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.1), 0 8px 10px -6px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(148, 163, 184, 0.3);
+            padding: 76px 38px 76px 114px; /* 20mm 10mm 20mm 30mm */
+            position: relative;
+            font-family: 'Times New Roman', Times, serif;
+            font-size: 13.5pt;
+            line-height: 1.25;
+            color: #000000;
+            box-sizing: border-box;
+            transition: box-shadow 0.3s ease;
+        }
+
+        /* Візуалізація меж полів аркуша А4 (пунктирна рамка робочої області) */
+        .a4-margins-guide {
+            position: absolute;
+            top: 76px;
+            right: 38px;
+            bottom: 76px;
+            left: 114px;
+            border: 1px dashed rgba(148, 163, 184, 0.35);
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* Підписи полів (видимі при увімкненому режимі підсвічування) */
+        .margin-label {
+            position: absolute;
+            font-family: 'Inter', sans-serif;
+            font-size: 10px;
+            color: #64748b;
+            background: rgba(248, 250, 252, 0.9);
+            padding: 1px 5px;
+            border-radius: 4px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            z-index: 2;
+        }
+        body.highlight-all .margin-label {
+            opacity: 1;
+        }
+
+        /* Інтерактивний блок реквізиту */
+        .req-item {
+            position: relative;
+            border-radius: 4px;
+            transition: background-color 0.18s ease, box-shadow 0.18s ease;
+            cursor: help;
+            z-index: 5;
+        }
+
+        /* Ефект при наведенні курсора або активному виборі */
+        .req-item:hover,
+        .req-item.active-req {
+            background-color: rgba(37, 99, 235, 0.09);
+            box-shadow: 0 0 0 2px #2563eb;
+            z-index: 20;
+        }
+
+        /* Режим "Підсвітити всі реквізити" */
+        body.highlight-all .req-item {
+            background-color: rgba(59, 130, 246, 0.045);
+            box-shadow: 0 0 0 1.5px dashed #3b82f6;
+        }
+        body.highlight-all .req-item:hover,
+        body.highlight-all .req-item.active-req {
+            background-color: rgba(37, 99, 235, 0.14);
+            box-shadow: 0 0 0 2px #1d4ed8;
+        }
+
+        /* Бейдж із номером реквізиту */
+        .req-badge {
+            position: absolute;
+            top: -11px;
+            left: -8px;
+            background-color: #2563eb;
+            color: #ffffff;
+            font-family: 'Inter', sans-serif;
+            font-size: 10px;
+            font-weight: 700;
+            line-height: 1;
+            padding: 2.5px 6px;
+            border-radius: 9999px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+            pointer-events: none;
+            opacity: 0;
+            transform: scale(0.85);
+            transition: opacity 0.18s ease, transform 0.18s ease;
+            z-index: 30;
+            white-space: nowrap;
+        }
+
+        body.highlight-all .req-badge,
+        .req-item:hover .req-badge,
+        .req-item.active-req .req-badge {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        /* Точні розміри та відступи ДСТУ 4163:2020 (1 мм = 3.8 px) */
+        .dstu-indent {
+            text-indent: 38px; /* 10 мм абзацний відступ */
+        }
+        .dstu-adresat {
+            margin-left: 342px; /* 90 мм від межі лівого поля */
+            width: 277.4px;     /* 73 мм максимальна довжина рядка (28 знаків) */
+        }
+        .dstu-grif-zatv {
+            margin-left: 380px; /* 100 мм від межі лівого поля */
+            width: 266px;       /* до правого поля (170 - 100 = 70 мм) */
+        }
+        .dstu-max-73mm {
+            width: 277.4px;     /* 73 мм максимальна довжина багаторядкового реквізиту */
+        }
+        .dstu-sign-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            width: 100%;
+        }
+        .dstu-sign-role {
+            width: 280px;
+        }
+        .dstu-sign-name {
+            margin-left: auto;
+            width: 171px; /* починається на відстані 125 мм (475 px) від лівого поля: 646 - 475 = 171 px */
+            text-align: left;
+        }
+
+        /* Імітація рукописного підпису та печатки */
+        .handwritten-sign {
+            font-family: 'Caveat', cursive;
+            font-size: 22pt;
+            color: #1e3a8a;
+            line-height: 0.9;
+            user-select: none;
+        }
+        .handwritten-note {
+            font-family: 'Caveat', cursive;
+            font-size: 16pt;
+            color: #1e3a8a;
+            line-height: 1.1;
+        }
+        .official-stamp {
+            width: 122px;
+            height: 122px;
+            border: 2.5px solid rgba(29, 78, 216, 0.78);
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: rgba(29, 78, 216, 0.82);
+            font-family: 'Inter', sans-serif;
+            font-size: 7.5px;
+            font-weight: 700;
+            line-height: 1.15;
+            padding: 8px;
+            transform: rotate(-8deg);
+            box-shadow: inset 0 0 0 1.5px rgba(29, 78, 216, 0.55);
+            background: radial-gradient(circle, rgba(219, 234, 254, 0.12) 0%, rgba(29, 78, 216, 0.04) 100%);
+            user-select: none;
+        }
+
+        /* Спливаюча інформаційна картка (Tooltip) */
+        #dstu-tooltip {
+            position: fixed;
+            z-index: 1000;
+            width: 370px;
+            max-width: calc(100vw - 24px);
+            background: rgba(255, 255, 255, 0.98);
+            backdrop-filter: blur(8px);
+            border: 1px solid #cbd5e1;
+            border-top: 4px solid #2563eb;
+            border-radius: 12px;
+            box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.18), 0 8px 10px -6px rgba(15, 23, 42, 0.1);
+            padding: 14px 16px;
+            pointer-events: none;
+            opacity: 0;
+            transform: translateY(6px);
+            transition: opacity 0.15s ease, transform 0.15s ease;
+        }
+        #dstu-tooltip.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        /* Для мобільних/сенсорних екранів дозволяємо закрити підказку */
+        @media (pointer: coarse) {
+            #dstu-tooltip {
+                pointer-events: auto;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Верхня освітня панель навігації -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <!-- Заголовок курсу та стандарту -->
+                <div class="flex items-start sm:items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                                Інтерактивний довідник реквізитів документів за ДСТУ 4163:2020
+                            </h1>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                10–11 класи • Електронний документообіг
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            Наведіть курсор миші (або натисніть на смартфоні) на будь-який елемент документа, щоб дізнатися номер реквізиту та вимоги стандарту
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Перемикач режиму підсвічування -->
+                <div class="flex items-center gap-2 self-start lg:self-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                    <button id="btn-normal-mode" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-slate-900 shadow-sm">
+                        Звичайний вигляд
+                    </button>
+                    <button id="btn-highlight-mode" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+                        Підсвітити всі реквізити
+                    </button>
+                </div>
+            </div>
+
+            <!-- Навігаційна панель з 6 вкладками -->
+            <nav aria-label="Зразки документів" class="mt-3 pt-2 border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto pb-1">
+                <button data-tab="zayava" class="tab-btn active px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all bg-blue-600 text-white shadow-sm">
+                    1. Заява
+                </button>
+                <button data-tab="poyasnyuvalna" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                    2. Пояснювальна записка
+                </button>
+                <button data-tab="lyst" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                    3. Лист
+                </button>
+                <button data-tab="dovidka" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                    4. Довідка
+                </button>
+                <button data-tab="nakaz" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                    5. Наказ
+                </button>
+                <button data-tab="dohovir" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                    6. Договір
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Панель короткої характеристики поточного документа -->
+    <div class="max-w-4xl mx-auto w-full px-4 mt-4">
+        <div id="doc-summary-bar" class="bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div>
+                <span class="font-bold text-slate-800" id="doc-title-label">Заява (особистий внутрішній документ)</span>
+                <span class="text-slate-500 ml-1" id="doc-desc-label">— оформлюється без бланка на чистому аркуші формату А4 (Додаток В.4 ДСТУ 4163:2020).</span>
+            </div>
+            <div class="text-slate-500 shrink-0 font-medium">
+                Поля А4: <span class="text-slate-700">ліве 30 мм • праве 10 мм • верх/низ 20 мм</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Основна робоча область з аркушем А4 -->
+    <main class="flex-1 a4-viewport">
+        <div class="a4-sheet" id="a4-document">
+            <!-- Візуальні орієнтири полів А4 -->
+            <div class="a4-margins-guide"></div>
+            <div class="margin-label" style="top: 28px; left: 50%; transform: translateX(-50%);">Верхнє поле — 20 мм</div>
+            <div class="margin-label" style="bottom: 28px; left: 50%; transform: translateX(-50%);">Нижнє поле — 20 мм</div>
+            <div class="margin-label" style="top: 220px; left: 10px; writing-mode: vertical-rl; transform: rotate(180deg);">Ліве поле — 30 мм</div>
+            <div class="margin-label" style="top: 220px; right: 6px; writing-mode: vertical-rl;">Праве поле — 10 мм</div>
+
+            <!-- Контейнер змісту активного документа -->
+            <div id="document-content" class="relative z-10"></div>
+        </div>
+    </main>
+
+    <!-- Спливаюче інформаційне вікно (Tooltip) -->
+    <div id="dstu-tooltip" role="tooltip" aria-hidden="true">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span id="tt-number" class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-600 text-white tracking-wide">
+                Реквізит 00
+            </span>
+            <button id="tt-close-btn" type="button" class="sm:hidden text-slate-400 hover:text-slate-700 text-xs font-bold px-1.5 py-0.5 rounded">
+                ✕ Закрити
+            </button>
+        </div>
+        <h3 id="tt-name" class="text-sm font-bold text-slate-900 leading-snug mb-2">
+            Назва реквізиту
+        </h3>
+        <div class="text-xs text-slate-700 leading-relaxed space-y-1.5 border-t border-slate-100 pt-2" id="tt-rules">
+            Вимоги до оформлення та розміщення
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Довідник реквізитів за ДСТУ 4163:2020 (розділи 4, 5 та 7)
+         */
+        const REQUISITES_INFO = {
+            "01": {
+                num: "Реквізит 01",
+                name: "Зображення Державного Герба України, Герба Автономної Республіки Крим",
+                rules: `
+                    <p><strong>Розміщення (п. 5.1, 6.7):</strong> На поздовжніх бланках розміщують у центрі верхнього поля над серединою рядків із найменуванням юридичної особи (на кутових — над серединою лівого верхнього кута).</p>
+                    <p><strong>Розміри:</strong> Висота — <strong>17 мм</strong>, ширина — <strong>12 мм</strong>.</p>
+                    <p><strong>Особливість:</strong> Використовують органи державної влади, місцевого самоврядування та державні/комунальні заклади (зокрема заклади освіти). Якщо є герб, емблему (реквізит 02) не розміщують.</p>
+                `
+            },
+            "03": {
+                num: "Реквізит 03",
+                name: "Найменування юридичної особи вищого рівня",
+                rules: `
+                    <p><strong>Оформлення (п. 5.3, 7.4):</strong> Зазначають скорочено (якщо є офіційне скорочення) або повністю. Друкують <strong>ВЕЛИКИМИ ЛІТЕРАМИ</strong>.</p>
+                    <p><strong>Розміщення:</strong> Розташовують вище найменування юридичної особи — автора документа, без підкреслення рискою (п. 6.7).</p>
+                `
+            },
+            "04": {
+                num: "Реквізит 04",
+                name: "Найменування юридичної особи",
+                rules: `
+                    <p><strong>Оформлення (п. 5.4, 7.2, 7.4):</strong> Повне найменування має точно відповідати статуту (положенню) і друкується <strong>ВЕЛИКИМИ ЛІТЕРАМИ</strong> (допустимо напівжирним прямим шрифтом).</p>
+                    <p><strong>Скорочення:</strong> Нижче повного найменування окремим рядком у центрі зазначають офіційне скорочене найменування (у дужках або без них).</p>
+                `
+            },
+            "06": {
+                num: "Реквізит 06",
+                name: "Довідкові дані про юридичну особу",
+                rules: `
+                    <p><strong>Склад (п. 5.6):</strong> Поштова адреса (вулиця, будинок, населений пункт, район, область, поштовий індекс), номери телефонів у національному форматі — код у дужках та групи цифр через пробіл: <em>(044) 275 30 53</em>, e-mail, офіційний вебсайт.</p>
+                    <p><strong>Оформлення (п. 7.2, 7.3):</strong> Розміщують нижче найменування юридичної особи, друкують шрифтом розміром <strong>8–12 пт</strong> через 1 міжрядковий інтервал.</p>
+                `
+            },
+            "08": {
+                num: "Реквізит 08",
+                name: "Код юридичної особи",
+                rules: `
+                    <p><strong>Оформлення (п. 5.8, 7.2):</strong> Проставляють 8-значний код згідно з ЄДРПОУ. Друкують шрифтом розміром 8–12 пт.</p>
+                    <p><strong>Розміщення:</strong> На бланку листа — після реквізиту 06 «Довідкові дані про юридичну особу»; на загальному бланку або бланку конкретного виду документа — під кодом форми документа (07).</p>
+                `
+            },
+            "09": {
+                num: "Реквізит 09",
+                name: "Назва виду документа",
+                rules: `
+                    <p><strong>Оформлення (п. 5.9, 7.2, 7.4):</strong> Друкують <strong>ВЕЛИКИМИ ЛІТЕРАМИ</strong> (можна напівжирним або розрідженим шрифтом 14–16 пт). <strong>На листах цей реквізит НЕ зазначають!</strong></p>
+                    <p><strong>Розміщення:</strong> На поздовжніх бланках та внутрішніх документах (заява, пояснювальна записка) — посередині; на кутових бланках — у лівому верхньому куті під найменуванням юрособи.</p>
+                `
+            },
+            "10": {
+                num: "Реквізит 10",
+                name: "Дата документа",
+                rules: `
+                    <p><strong>Формати (п. 5.10):</strong> Цифровий (<em>15.09.2025</em> — день і місяць двома парами цифр, рік чотирма, крапку в кінці не ставлять) або словесно-цифровий (<em>15 вересня 2025 року</em> або <em>15 вересня 2025 р.</em>).</p>
+                    <p><strong>Розміщення (п. 5.10, 7.7):</strong> На бланках — ліворуч без відступу від лівого поля. У внутрішніх документах без бланка (заява, пояснювальна записка) — ліворуч від особистого підпису автора без відступу від лівого поля.</p>
+                `
+            },
+            "11": {
+                num: "Реквізит 11",
+                name: "Реєстраційний індекс документа",
+                rules: `
+                    <p><strong>Склад (п. 5.11):</strong> Порядковий номер документа та індекси за номенклатурою справ або структурного підрозділу, відокремлені правобічною похилою рискою (наприклад, <em>№ 142/01-12</em>).</p>
+                    <p><strong>Розміщення:</strong> На бланку розміщують на одному рівні з датою документа (10) у спеціально відведеному місці.</p>
+                `
+            },
+            "12": {
+                num: "Реквізит 12",
+                name: "Посилання на реєстраційний індекс і дату документа, на який дають відповідь",
+                rules: `
+                    <p><strong>Оформлення (п. 5.12):</strong> Обов'язковий реквізит для листів-відповідей. Містить індекс і дату ініціативного вхідного документа (наприклад, <em>На № 84/02-15 від 04.09.2025</em>).</p>
+                    <p><strong>Розміщення:</strong> Розташовують нижче або на рівні реєстраційного індексу (11) у спеціально відведеному місці на бланку листа.</p>
+                `
+            },
+            "13": {
+                num: "Реквізит 13",
+                name: "Місце складення документа",
+                rules: `
+                    <p><strong>Оформлення (п. 5.13):</strong> Зазначають на всіх документах, <strong>окрім листів</strong> (оскільки у листах адреса є в довідкових даних). Має відповідати назві населеного пункту (<em>м. Харків</em>, <em>смт Слобожанське</em>, але для столиці пишуть <em>Київ</em> без скорочення «м.»).</p>
+                    <p><strong>Розміщення:</strong> На рівні або нижче реквізитів «Дата документа» (10) чи «Реєстраційний індекс» (11).</p>
+                `
+            },
+            "15": {
+                num: "Реквізит 15",
+                name: "Адресат",
+                rules: `
+                    <p><strong>Відступи та розмір (п. 7.3, 7.6, 7.7):</strong> Відступ від межі лівого поля — <strong>90 мм</strong>. Максимальна довжина рядка — <strong>73 мм</strong> (28 друкованих знаків). Складові частини відокремлюють через 1,5 міжрядковий інтервал.</p>
+                    <p><strong>Відмінки (п. 5.15):</strong> Якщо адресують установі — у називному відмінку; якщо керівнику — посада та <em>Власне ім'я ПРІЗВИЩЕ</em> у давальному відмінку (прізвище друкують ВЕЛИКИМИ літерами). У заявах нижче в родовому відмінку вказують відомості про заявника.</p>
+                `
+            },
+            "16": {
+                num: "Реквізит 16",
+                name: "Гриф затвердження документа",
+                rules: `
+                    <p><strong>Розміщення та відступ (п. 5.16, 7.7):</strong> У правому верхньому куті першого аркуша документа з відступом <strong>100 мм</strong> від межі лівого поля.</p>
+                    <p><strong>Оформлення:</strong> Слово <strong>ЗАТВЕРДЖУЮ</strong> (великими літерами без лапок), найменування посади, особистий підпис, <em>Власне ім'я ПРІЗВИЩЕ</em> і дата затвердження. Якщо грифів два (наприклад, у договорі), перший друкують без відступу (0 мм), другий — з відступом <strong>100 мм</strong> (п. 7.8).</p>
+                `
+            },
+            "17": {
+                num: "Реквізит 17",
+                name: "Резолюція",
+                rules: `
+                    <p><strong>Склад (п. 5.17):</strong> Стислий напис посадової особи про рішення щодо виконання документа: <em>прізвище та ім'я виконавця у давальному відмінку</em>, зміст доручення, строк виконання, особистий підпис керівника і дата.</p>
+                    <p><strong>Розміщення:</strong> Рукописно нижче реквізиту «Адресат» (15) або на вільному місці у верхній частині першого аркуша (не заходячи на ліве поле для підшивання).</p>
+                `
+            },
+            "18": {
+                num: "Реквізит 18",
+                name: "Відмітка про контроль",
+                rules: `
+                    <p><strong>Оформлення (п. 5.18):</strong> Позначають великою літерою <strong>«К»</strong> або словом <strong>«Контроль»</strong> (рукописно чи штампом). Свідчить, що документ узято на контроль виконання у встановлений строк.</p>
+                    <p><strong>Розміщення:</strong> На <strong>лівому полі</strong> (зона 30 мм) першого аркуша документа на рівні заголовка до тексту (19).</p>
+                `
+            },
+            "19": {
+                num: "Реквізит 19",
+                name: "Заголовок до тексту документа",
+                rules: `
+                    <p><strong>Вимоги (п. 5.19, 7.6, 7.7):</strong> Стисло передає основний зміст документа і відповідає на запитання «про що?», «чого?», «кого?» (наприклад, <em>Про затвердження графіка...</em>). <strong>Крапку в кінці заголовка НЕ ставлять!</strong></p>
+                    <p><strong>Розміщення та розміри:</strong> Без відступу від межі лівого поля (<strong>0 мм</strong>). Максимальна довжина рядка — <strong>73 мм</strong> (якщо заголовок перевищує 150 знаків / 5 рядків, його дозволено продовжувати до межі правого поля). Друкують через 1 міжрядковий інтервал.</p>
+                `
+            },
+            "20": {
+                num: "Реквізит 20",
+                name: "Текст документа",
+                rules: `
+                    <p><strong>Шрифт та інтервали (п. 7.2, 7.3):</strong> Гарнітура <strong>Times New Roman</strong>, розмір <strong>12–14 пт</strong>, міжрядковий інтервал — <strong>1–1,5</strong>. Складають державною мовою стисло, грамотно й об'єктивно.</p>
+                    <p><strong>Відступи (п. 7.7):</strong> Абзацний відступ становить <strong>10 мм</strong> від межі лівого поля. Розпорядчі слова у наказах (<strong>НАКАЗУЮ</strong>) або преамбулу без абзаців друкують без відступу від межі лівого поля (<strong>0 мм</strong>).</p>
+                `
+            },
+            "21": {
+                num: "Реквізит 21",
+                name: "Відмітка про наявність додатків",
+                rules: `
+                    <p><strong>Розміщення (п. 5.21, 7.7):</strong> Після тексту документа перед підписом, <strong>без відступу від межі лівого поля (0 мм)</strong>, через 1 міжрядковий інтервал.</p>
+                    <p><strong>Оформлення:</strong> Якщо назву додатка наведено в тексті листа, пишуть: <em>Додаток: на 3 арк. в 1 прим.</em> Якщо назви в тексті немає — перелічують повні назви додатків із зазначенням кількості аркушів та примірників.</p>
+                `
+            },
+            "22": {
+                num: "Реквізит 22",
+                name: "Підпис",
+                rules: `
+                    <p><strong>Склад (п. 5.22):</strong> Найменування посади особи (без відступу від лівого поля — <strong>0 мм</strong>), особистий підпис (або КЕП в електронному документі), <strong>Власне ім'я ПРІЗВИЩЕ</strong> (прізвище — ВЕЛИКИМИ літерами).</p>
+                    <p><strong>Відступ (п. 7.5, 7.7):</strong> Розшифрування підпису (<em>Власне ім'я ПРІЗВИЩЕ</em>) друкують на рівні останнього рядка найменування посади з відступом <strong>125 мм</strong> від межі лівого поля. У двосторонніх договорах підписи розміщують на одному рівні.</p>
+                `
+            },
+            "23": {
+                num: "Реквізит 23",
+                name: "Відбиток печатки",
+                rules: `
+                    <p><strong>Розміщення (п. 5.23):</strong> Відбиток круглої печатки юридичної особи ставлять так, щоб він охоплював останні кілька літер найменування посади особи, яка підписала документ, <strong>але НЕ закривав особистий підпис</strong> (або у спеціально відведеному місці з позначкою «М.П.»).</p>
+                    <p><strong>Електронний аналог:</strong> В електронних документах замінюється кваліфікованою електронною печаткою.</p>
+                `
+            },
+            "24": {
+                num: "Реквізит 24",
+                name: "Віза документа",
+                rules: `
+                    <p><strong>Призначення (п. 5.24):</strong> Оформлює внутрішнє погодження проєкту документа посадовими особами установи.</p>
+                    <p><strong>Склад і розміщення (п. 7.7):</strong> Найменування посади, особистий підпис, <em>Власне ім'я ПРІЗВИЩЕ</em> та дата візування. Проставляють нижче реквізиту «Підпис» (22) <strong>без відступу від межі лівого поля (0 мм)</strong>.</p>
+                `
+            },
+            "27": {
+                num: "Реквізит 27",
+                name: "Відомості про виконавця документа",
+                rules: `
+                    <p><strong>Склад (п. 5.27):</strong> Прізвище та власне ім'я виконавця документа (у називному відмінку, звичайним регістром) і номер його службового телефону, наприклад: <em>Коваленко Оксана (057) 712 45 89</em>.</p>
+                    <p><strong>Розміщення (п. 7.2, 7.7):</strong> У нижньому лівому куті на лицьовому боці останнього аркуша документа <strong>без відступу від межі лівого поля (0 мм)</strong>, шрифтом <strong>8–12 пт</strong>.</p>
+                `
+            },
+            "28": {
+                num: "Реквізит 28",
+                name: "Відмітка про ознайомлення з документом",
+                rules: `
+                    <p><strong>Склад (п. 5.28):</strong> Слова <em>З наказом (документом) ознайомлений (-а, -і):</em>, особистий підпис працівника, <em>Власне ім'я ПРІЗВИЩЕ</em> та дата, яку кожний працівник власноручно проставляє під час ознайомлення.</p>
+                    <p><strong>Розміщення (п. 7.7):</strong> Нижче реквізиту «Підпис» (22) або «Віза документа» (24) <strong>без відступу від межі лівого поля (0 мм)</strong>.</p>
+                `
+            }
+        };
+
+        /**
+         * Шаблони 6 зразків документів, оформлених за ДСТУ 4163:2020
+         */
+        const DOCUMENTS = {
+            zayava: {
+                title: "Заява (особистий внутрішній документ)",
+                desc: "— оформлюється без бланка на чистому аркуші А4 (Додаток В.4 ДСТУ 4163:2020).",
+                html: `
+                    <!-- Реквізит 15: Адресат (відступ 90 мм, ширина 73 мм) -->
+                    <div class="req-item dstu-adresat mb-12" data-req="15">
+                        <span class="req-badge">Реквізит 15 • Адресат</span>
+                        <div style="line-height: 1.45;">
+                            Директору Харківського ліцею № 45<br>
+                            Харківської міської ради<br>
+                            Олені КОВАЛЕНКО<br>
+                            <div class="mt-2" style="line-height: 1.3;">
+                                Мельника Андрія Петровича,<br>
+                                вчителя інформатики,<br>
+                                який проживає за адресою:<br>
+                                вул. Наукова, буд. 18, кв. 42,<br>
+                                м. Харків, 61166,<br>
+                                тел. (067) 543 21 98
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 09: Назва виду документа -->
+                    <div class="req-item text-center font-bold tracking-widest mb-6" style="font-size: 15pt;" data-req="09">
+                        <span class="req-badge">Реквізит 09 • Назва виду документа</span>
+                        ЗАЯВА
+                    </div>
+
+                    <!-- Реквізит 20: Текст документа -->
+                    <div class="req-item mb-6" data-req="20">
+                        <span class="req-badge">Реквізит 20 • Текст документа</span>
+                        <p class="dstu-indent text-justify" style="line-height: 1.5;">
+                            Прошу надати мені частину щорічної основної відпустки тривалістю 14 календарних днів з 15 жовтня 2025 року по 28 жовтня 2025 року у зв'язку з участю у всеукраїнському освітньому форумі педагогічних працівників та проходженням очного етапу підвищення кваліфікації.
+                        </p>
+                    </div>
+
+                    <!-- Реквізит 21: Відмітка про наявність додатків -->
+                    <div class="req-item mb-12" data-req="21">
+                        <span class="req-badge">Реквізит 21 • Відмітка про наявність додатків</span>
+                        <div style="line-height: 1.3;">
+                            Додаток: копія листа-запрошення Інституту післядипломної педагогічної освіти від 02.10.2025 № 01-18/314 на 1 арк. в 1 прим.
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 10 (Дата) та Реквізит 22 (Підпис) на одному рівні -->
+                    <div class="flex justify-between items-end mt-10">
+                        <div class="req-item py-1 px-1" data-req="10">
+                            <span class="req-badge">Реквізит 10 • Дата документа</span>
+                            06 жовтня 2025 р.
+                        </div>
+
+                        <div class="req-item flex items-end gap-6 py-1 px-2" data-req="22">
+                            <span class="req-badge">Реквізит 22 • Підпис</span>
+                            <span class="handwritten-sign">А. Мельник</span>
+                            <span>Андрій МЕЛЬНИК</span>
+                        </div>
+                    </div>
+                `
+            },
+
+            poyasnyuvalna: {
+                title: "Пояснювальна записка (внутрішній інформаційно-аналітичний документ)",
+                desc: "— оформлюється без бланка, містить заголовок до тексту (19) та резолюцію керівника (17).",
+                html: `
+                    <!-- Реквізит 15: Адресат -->
+                    <div class="req-item dstu-adresat mb-10" data-req="15">
+                        <span class="req-badge">Реквізит 15 • Адресат</span>
+                        <div style="line-height: 1.45;">
+                            Директору Харківського ліцею № 45<br>
+                            Харківської міської ради<br>
+                            Олені КОВАЛЕНКО<br>
+                            <div class="mt-2" style="line-height: 1.3;">
+                                Бондаренко Наталії Сергіївни,<br>
+                                завідувача кабінету інформатики
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 09: Назва виду документа -->
+                    <div class="req-item text-center font-bold tracking-wider mb-6" style="font-size: 14.5pt;" data-req="09">
+                        <span class="req-badge">Реквізит 09 • Назва виду документа</span>
+                        ПОЯСНЮВАЛЬНА ЗАПИСКА
+                    </div>
+
+                    <!-- Реквізит 19: Заголовок до тексту документа (без відступу, макс. 73 мм, без крапки) -->
+                    <div class="req-item dstu-max-73mm font-bold mb-6" style="line-height: 1.2;" data-req="19">
+                        <span class="req-badge">Реквізит 19 • Заголовок до тексту</span>
+                        Про причини затримки подання<br>
+                        річного звіту про інвентаризацію<br>
+                        комп'ютерної техніки
+                    </div>
+
+                    <!-- Реквізит 20: Текст документа -->
+                    <div class="req-item mb-10 space-y-2" data-req="20">
+                        <span class="req-badge">Реквізит 20 • Текст документа</span>
+                        <p class="dstu-indent text-justify" style="line-height: 1.45;">
+                            Доводжу до Вашого відома, що річний звіт про результати інвентаризації комп'ютерного та мультимедійного обладнання навчальних кабінетів № 304 та № 306 не було подано у встановлений графіком термін (до 10.10.2025) через проведення планового технічного оновлення програмного забезпечення та сертифікації локальної мережі закладу освіти.
+                        </p>
+                        <p class="dstu-indent text-justify" style="line-height: 1.45;">
+                            Наразі звірку серійних номерів усіх робочих станцій завершено. Оформлений звіт в електронній та паперовій формі буде подано до бухгалтерії ліцею 14 жовтня 2025 року до 12:00.
+                        </p>
+                    </div>
+
+                    <!-- Реквізит 10 (Дата) та Реквізит 22 (Підпис) -->
+                    <div class="flex justify-between items-end mb-14">
+                        <div class="req-item py-1 px-1" data-req="10">
+                            <span class="req-badge">Реквізит 10 • Дата документа</span>
+                            13.10.2025
+                        </div>
+
+                        <div class="req-item flex items-end gap-6 py-1 px-2" data-req="22">
+                            <span class="req-badge">Реквізит 22 • Підпис</span>
+                            <span class="handwritten-sign">Н. Бондаренко</span>
+                            <span>Наталія БОНДАРЕНКО</span>
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 17: Резолюція керівника -->
+                    <div class="req-item w-80 p-3 border border-blue-200/70 bg-blue-50/20 rounded-lg" data-req="17">
+                        <span class="req-badge">Реквізит 17 • Резолюція</span>
+                        <div class="handwritten-note">
+                            Заступнику директора з АГЧ Петренку В. І.<br>
+                            Взяти до відома. Забезпечити приймання<br>
+                            інвентаризаційного звіту до 15.10.2025.<br>
+                            <div class="flex items-center justify-between mt-2 pt-1">
+                                <span>О. Коваленко</span>
+                                <span style="font-size: 13pt;">13.10.2025</span>
+                            </div>
+                        </div>
+                    </div>
+                `
+            },
+
+            lyst: {
+                title: "Службовий лист-відповідь (на поздовжньому бланку листа)",
+                desc: "— згідно з п. 5.9 та 5.13 ДСТУ 4163:2020 на листах НЕ зазначають реквізити 09 (назва виду) та 13 (місце складення).",
+                html: `
+                    <!-- Шапка поздовжнього бланка листа -->
+                    <div class="text-center mb-4">
+                        <!-- Реквізит 01: Державний Герб України -->
+                        <div class="req-item inline-flex flex-col items-center justify-center mb-1.5 px-3 py-1" data-req="01">
+                            <span class="req-badge">Реквізит 01 • Герб</span>
+                            <!-- Векторний контур Тризуба 12x17 мм (45x64 px) -->
+                            <svg width="36" height="48" viewBox="0 0 60 84" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Державний Герб України">
+                                <path d="M30 4L34 24L30 34L26 24L30 4Z" stroke="#1e293b" stroke-width="3" fill="#e2e8f0"/>
+                                <path d="M12 16C12 16 10 42 14 54C18 64 26 68 30 78C34 68 42 64 46 54C50 42 48 16 48 16C43 22 41 34 41 44H34V28H26V44H19C19 34 17 22 12 16Z" stroke="#1e293b" stroke-width="3" fill="none"/>
+                                <path d="M16 54H44M22 64H38" stroke="#1e293b" stroke-width="2.5"/>
+                            </svg>
+                        </div>
+
+                        <!-- Реквізит 03: Найменування юридичної особи вищого рівня -->
+                        <div class="req-item font-bold uppercase tracking-wide" style="font-size: 11.5pt;" data-req="03">
+                            <span class="req-badge">Реквізит 03 • Юрособа вищого рівня</span>
+                            ДЕПАРТАМЕНТ ОСВІТИ ХАРКІВСЬКОЇ МІСЬКОЇ РАДИ
+                        </div>
+
+                        <!-- Реквізит 04: Найменування юридичної особи -->
+                        <div class="req-item font-bold uppercase mt-0.5" style="font-size: 12.5pt; line-height: 1.2;" data-req="04">
+                            <span class="req-badge">Реквізит 04 • Найменування юрособи</span>
+                            ХАРКІВСЬКИЙ ЛІЦЕЙ № 45 ХАРКІВСЬКОЇ МІСЬКОЇ РАДИ<br>
+                            <span class="font-normal">(ХЛ № 45)</span>
+                        </div>
+
+                        <!-- Реквізит 06: Довідкові дані про юридичну особу -->
+                        <div class="req-item mt-1 text-slate-800" style="font-size: 9.5pt; line-height: 1.2;" data-req="06">
+                            <span class="req-badge">Реквізит 06 • Довідкові дані</span>
+                            вул. Свободи, 24, м. Харків, 61002, тел. (057) 700 45 12<br>
+                            e-mail: lyceum45@kharkivosvita.net.ua, web: lyceum45.edu.kh.ua
+                        </div>
+
+                        <!-- Реквізит 08: Код ЄДРПОУ -->
+                        <div class="req-item mt-0.5 font-semibold" style="font-size: 9.5pt;" data-req="08">
+                            <span class="req-badge">Реквізит 08 • Код ЄДРПОУ</span>
+                            Код ЄДРПОУ 24356789
+                        </div>
+                    </div>
+
+                    <!-- Блок реєстраційних реквізитів листа (10, 11, 12) -->
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mb-5 pt-2">
+                        <div class="req-item px-1" data-req="10">
+                            <span class="req-badge">Реквізит 10 • Дата</span>
+                            18.09.2025
+                        </div>
+                        <div class="req-item px-1" data-req="11">
+                            <span class="req-badge">Реквізит 11 • Реєстр. індекс</span>
+                            № 01-14/289
+                        </div>
+                        <div class="req-item ml-auto px-1" data-req="12">
+                            <span class="req-badge">Реквізит 12 • Посилання на вхідний</span>
+                            На № 412/03-08 від 10.09.2025
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 15: Адресат (відступ 90 мм, макс. 73 мм) -->
+                    <div class="req-item dstu-adresat mb-5" data-req="15">
+                        <span class="req-badge">Реквізит 15 • Адресат</span>
+                        <div style="line-height: 1.35;">
+                            Директору Комунальної установи<br>
+                            «Харківський центр професійного<br>
+                            розвитку педагогічних працівників»<br>
+                            Ірині СИДОРЕНКО<br>
+                            вул. Пушкінська, буд. 68,<br>
+                            м. Харків, 61024
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 19: Заголовок до тексту -->
+                    <div class="req-item dstu-max-73mm font-bold mb-4" style="line-height: 1.2;" data-req="19">
+                        <span class="req-badge">Реквізит 19 • Заголовок до тексту</span>
+                        Про участь учнів 10–11 класів<br>
+                        в олімпіаді з інформаційних<br>
+                        технологій
+                    </div>
+
+                    <!-- Реквізит 20: Текст документа -->
+                    <div class="req-item mb-4 space-y-2" data-req="20">
+                        <span class="req-badge">Реквізит 20 • Текст документа</span>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            У відповідь на Ваш лист повідомляємо, що Харківський ліцей № 45 підтримує ініціативу проведення міського етапу учнівської олімпіади з інформаційних технологій та систем електронного документообігу у жовтні 2025 року.
+                        </p>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            Надсилаємо затверджений список команди учнів 10–11 класів закладу освіти у складі 6 осіб та інформацію про педагогічного керівника команди (додається).
+                        </p>
+                    </div>
+
+                    <!-- Реквізит 21: Відмітка про наявність додатків -->
+                    <div class="req-item mb-8" data-req="21">
+                        <span class="req-badge">Реквізит 21 • Відмітка про додатки</span>
+                        Додаток: на 2 арк. в 1 прим.
+                    </div>
+
+                    <!-- Реквізит 22: Підпис -->
+                    <div class="req-item dstu-sign-row mb-14 py-1" data-req="22">
+                        <span class="req-badge">Реквізит 22 • Підпис</span>
+                        <div class="dstu-sign-role">Директор</div>
+                        <div class="handwritten-sign">О. Коваленко</div>
+                        <div class="dstu-sign-name">Олена КОВАЛЕНКО</div>
+                    </div>
+
+                    <!-- Реквізит 27: Відомості про виконавця документа (у нижньому лівому куті) -->
+                    <div class="req-item inline-block mt-4" style="font-size: 9.5pt;" data-req="27">
+                        <span class="req-badge">Реквізит 27 • Виконавець</span>
+                        Мельник Андрій (057) 700 45 19
+                    </div>
+                `
+            },
+
+            dovidka: {
+                title: "Довідка (інформаційно-аналітичний документ на бланку)",
+                desc: "— засвідчує певні факти; обов'язково містить назву виду документа (09), місце складення (13) та відбиток печатки (23).",
+                html: `
+                    <!-- Шапка поздовжнього бланка -->
+                    <div class="text-center mb-5">
+                        <!-- Реквізит 01: Герб -->
+                        <div class="req-item inline-flex flex-col items-center justify-center mb-1.5 px-3 py-1" data-req="01">
+                            <span class="req-badge">Реквізит 01 • Герб</span>
+                            <svg width="36" height="48" viewBox="0 0 60 84" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M30 4L34 24L30 34L26 24L30 4Z" stroke="#1e293b" stroke-width="3" fill="#e2e8f0"/>
+                                <path d="M12 16C12 16 10 42 14 54C18 64 26 68 30 78C34 68 42 64 46 54C50 42 48 16 48 16C43 22 41 34 41 44H34V28H26V44H19C19 34 17 22 12 16Z" stroke="#1e293b" stroke-width="3" fill="none"/>
+                                <path d="M16 54H44M22 64H38" stroke="#1e293b" stroke-width="2.5"/>
+                            </svg>
+                        </div>
+
+                        <!-- Реквізит 03: Вища організація -->
+                        <div class="req-item font-bold uppercase tracking-wide" style="font-size: 11.5pt;" data-req="03">
+                            <span class="req-badge">Реквізит 03 • Юрособа вищого рівня</span>
+                            ДЕПАРТАМЕНТ ОСВІТИ ХАРКІВСЬКОЇ МІСЬКОЇ РАДИ
+                        </div>
+
+                        <!-- Реквізит 04: Найменування юрособи -->
+                        <div class="req-item font-bold uppercase mt-0.5" style="font-size: 12.5pt;" data-req="04">
+                            <span class="req-badge">Реквізит 04 • Найменування юрособи</span>
+                            ХАРКІВСЬКИЙ ЛІЦЕЙ № 45 ХАРКІВСЬКОЇ МІСЬКОЇ РАДИ
+                        </div>
+
+                        <!-- Реквізит 06: Довідкові дані -->
+                        <div class="req-item mt-1 text-slate-800" style="font-size: 9.5pt; line-height: 1.2;" data-req="06">
+                            <span class="req-badge">Реквізит 06 • Довідкові дані</span>
+                            вул. Свободи, 24, м. Харків, 61002, тел. (057) 700 45 12, e-mail: lyceum45@kharkivosvita.net.ua
+                        </div>
+
+                        <!-- Реквізит 08: Код ЄДРПОУ -->
+                        <div class="req-item mt-0.5 font-semibold" style="font-size: 9.5pt;" data-req="08">
+                            <span class="req-badge">Реквізит 08 • Код ЄДРПОУ</span>
+                            Код ЄДРПОУ 24356789
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 09: Назва виду документа -->
+                    <div class="req-item text-center font-bold tracking-widest mb-4" style="font-size: 15pt;" data-req="09">
+                        <span class="req-badge">Реквізит 09 • Назва виду документа</span>
+                        ДОВІДКА
+                    </div>
+
+                    <!-- Рядок з реквізитами 10 (Дата), 13 (Місце складення) та 11 (Реєстраційний індекс) -->
+                    <div class="flex justify-between items-center mb-8 pt-1">
+                        <div class="req-item px-1" data-req="10">
+                            <span class="req-badge">Реквізит 10 • Дата</span>
+                            24.10.2025
+                        </div>
+                        <div class="req-item px-1" data-req="13">
+                            <span class="req-badge">Реквізит 13 • Місце складення</span>
+                            м. Харків
+                        </div>
+                        <div class="req-item px-1" data-req="11">
+                            <span class="req-badge">Реквізит 11 • Реєстр. індекс</span>
+                            № 02-19/418
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 19: Заголовок до тексту -->
+                    <div class="req-item dstu-max-73mm font-bold mb-6" style="line-height: 1.2;" data-req="19">
+                        <span class="req-badge">Реквізит 19 • Заголовок до тексту</span>
+                        Про навчання у 10-А класі
+                    </div>
+
+                    <!-- Реквізит 20: Текст документа -->
+                    <div class="req-item mb-12 space-y-3" data-req="20">
+                        <span class="req-badge">Реквізит 20 • Текст документа</span>
+                        <p class="dstu-indent text-justify" style="line-height: 1.5;">
+                            Видана <strong>ШЕВЧЕНКУ Тарасу Олександровичу</strong>, 14 березня 2009 року народження, в тому, що він дійсно є учнем 10-А класу (профіль — інформаційно-технологічний) Харківського ліцею № 45 Харківської міської ради у 2025/2026 навчальному році (наказ про переведення до 10 класу від 30.05.2025 № 112-у).
+                        </p>
+                        <p class="dstu-indent text-justify" style="line-height: 1.5;">
+                            Довідка видана для подання за місцем вимоги (до організаційного комітету обласного конкурсу-захисту науково-дослідницьких робіт учнів-членів Малої академії наук України).
+                        </p>
+                    </div>
+
+                    <!-- Блок підпису (22) та відбитка печатки (23) -->
+                    <div class="relative mb-20 pt-2">
+                        <div class="req-item dstu-sign-row py-2" data-req="22">
+                            <span class="req-badge">Реквізит 22 • Підпис</span>
+                            <div class="dstu-sign-role">Директор</div>
+                            <div class="handwritten-sign">О. Коваленко</div>
+                            <div class="dstu-sign-name">Олена КОВАЛЕНКО</div>
+                        </div>
+
+                        <!-- Реквізит 23: Відбиток печатки (охоплює останні літери посади, не закриваючи підпис) -->
+                        <div class="req-item official-stamp absolute" style="top: -28px; left: 52px;" data-req="23">
+                            <span class="req-badge" style="transform: rotate(8deg);">Реквізит 23 • Печатка</span>
+                            <span>ДЕПАРТАМЕНТ ОСВІТИ ХМР</span>
+                            <span class="my-1 border-y border-blue-700/60 py-0.5">ХАРКІВСЬКИЙ ЛІЦЕЙ № 45</span>
+                            <span>ЄДРПОУ 24356789</span>
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 27: Відомості про виконавця документа -->
+                    <div class="req-item inline-block mt-12" style="font-size: 9.5pt;" data-req="27">
+                        <span class="req-badge">Реквізит 27 • Виконавець</span>
+                        Савченко Марія (057) 700 45 14
+                    </div>
+                `
+            },
+
+            nakaz: {
+                title: "Наказ з основної діяльності (розпорядчий документ, Додаток В.1 ДСТУ 4163:2020)",
+                desc: "— містить відмітку про контроль «К» на лівому полі (18), слово НАКАЗУЮ без абзацу, візу (24) та відмітку про ознайомлення (28).",
+                html: `
+                    <!-- Шапка поздовжнього бланка наказу -->
+                    <div class="text-center mb-4">
+                        <!-- Реквізит 01: Герб -->
+                        <div class="req-item inline-flex flex-col items-center justify-center mb-1 px-3 py-1" data-req="01">
+                            <span class="req-badge">Реквізит 01 • Герб</span>
+                            <svg width="34" height="44" viewBox="0 0 60 84" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M30 4L34 24L30 34L26 24L30 4Z" stroke="#1e293b" stroke-width="3" fill="#e2e8f0"/>
+                                <path d="M12 16C12 16 10 42 14 54C18 64 26 68 30 78C34 68 42 64 46 54C50 42 48 16 48 16C43 22 41 34 41 44H34V28H26V44H19C19 34 17 22 12 16Z" stroke="#1e293b" stroke-width="3" fill="none"/>
+                                <path d="M16 54H44M22 64H38" stroke="#1e293b" stroke-width="2.5"/>
+                            </svg>
+                        </div>
+
+                        <!-- Реквізит 03: Вища організація -->
+                        <div class="req-item font-bold uppercase tracking-wide" style="font-size: 11pt;" data-req="03">
+                            <span class="req-badge">Реквізит 03 • Юрособа вищого рівня</span>
+                            ДЕПАРТАМЕНТ ОСВІТИ ХАРКІВСЬКОЇ МІСЬКОЇ РАДИ
+                        </div>
+
+                        <!-- Реквізит 04: Найменування юрособи -->
+                        <div class="req-item font-bold uppercase mt-0.5" style="font-size: 12pt;" data-req="04">
+                            <span class="req-badge">Реквізит 04 • Найменування юрособи</span>
+                            ХАРКІВСЬКИЙ ЛІЦЕЙ № 45 ХАРКІВСЬКОЇ МІСЬКОЇ РАДИ
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 09: Назва виду документа -->
+                    <div class="req-item text-center font-bold tracking-widest mb-3" style="font-size: 15pt;" data-req="09">
+                        <span class="req-badge">Реквізит 09 • Назва виду документа</span>
+                        НАКАЗ
+                    </div>
+
+                    <!-- Рядок з реквізитами 10 (Дата), 13 (Місце складення) та 11 (Номер наказу) -->
+                    <div class="flex justify-between items-center mb-5">
+                        <div class="req-item px-1" data-req="10">
+                            <span class="req-badge">Реквізит 10 • Дата документа</span>
+                            01.09.2025
+                        </div>
+                        <div class="req-item px-1" data-req="13">
+                            <span class="req-badge">Реквізит 13 • Місце складення</span>
+                            м. Харків
+                        </div>
+                        <div class="req-item px-1" data-req="11">
+                            <span class="req-badge">Реквізит 11 • Реєстр. індекс</span>
+                            № 148-од
+                        </div>
+                    </div>
+
+                    <!-- Зона заголовка (19) та відмітки про контроль на лівому полі (18) -->
+                    <div class="relative mb-5">
+                        <!-- Реквізит 18: Відмітка про контроль «К» на лівому полі (ліворуч від межі робочої зони) -->
+                        <div class="req-item absolute flex items-center justify-center border-2 border-red-700 text-red-700 font-bold rounded" style="left: -68px; top: 0; width: 32px; height: 32px; font-family: 'Inter', sans-serif; font-size: 15px;" data-req="18">
+                            <span class="req-badge" style="left: -12px; top: -18px;">Реквізит 18 • Контроль</span>
+                            К
+                        </div>
+
+                        <!-- Реквізит 19: Заголовок до тексту -->
+                        <div class="req-item dstu-max-73mm font-bold" style="line-height: 1.2;" data-req="19">
+                            <span class="req-badge">Реквізит 19 • Заголовок до тексту</span>
+                            Про впровадження системи<br>
+                            електронного документообігу<br>
+                            у 2025/2026 навчальному році
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 20: Текст наказу (констатуюча частина + НАКАЗУЮ без відступу + розпорядчі пункти) -->
+                    <div class="req-item mb-6 space-y-2" data-req="20">
+                        <span class="req-badge">Реквізит 20 • Текст документа</span>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            Відповідно до Закону України «Про електронні документи та електронний документообіг», вимог ДСТУ 4163:2020 та з метою оптимізації управлінських процесів у закладі освіти
+                        </p>
+                        <!-- Слово НАКАЗУЮ друкують без відступу від лівого поля (п. 7.7) -->
+                        <div class="font-bold tracking-wider py-0.5">
+                            НАКАЗУЮ:
+                        </div>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            1. Запровадити з 15 вересня 2025 року ведення внутрішньої організаційно-розпорядчої документації в автоматизованій системі електронного документообігу (СЕД).
+                        </p>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            2. Завідувачу кабінету інформатики Бондаренко Н. С. до 12.09.2025 провести практичний семінар для педагогічних працівників щодо застосування кваліфікованого електронного підпису (КЕП).
+                        </p>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            3. Контроль за виконанням цього наказу залишаю за собою.
+                        </p>
+                    </div>
+
+                    <!-- Реквізит 22: Підпис -->
+                    <div class="req-item dstu-sign-row mb-6 py-1" data-req="22">
+                        <span class="req-badge">Реквізит 22 • Підпис</span>
+                        <div class="dstu-sign-role">Директор</div>
+                        <div class="handwritten-sign">О. Коваленко</div>
+                        <div class="dstu-sign-name">Олена КОВАЛЕНКО</div>
+                    </div>
+
+                    <!-- Реквізит 24: Віза документа (нижче підпису, без відступу від лівого поля) -->
+                    <div class="req-item mb-5 p-2 border-t border-slate-200" style="font-size: 11.5pt;" data-req="24">
+                        <span class="req-badge">Реквізит 24 • Віза документа</span>
+                        <div class="font-semibold text-xs uppercase text-slate-500 mb-1" style="font-family: 'Inter', sans-serif;">Візи внутрішнього погодження:</div>
+                        <div class="flex items-center gap-6">
+                            <span>Заступник директора з НВР</span>
+                            <span class="handwritten-sign" style="font-size: 17pt;">В. Петренко</span>
+                            <span>Василь ПЕТРЕНКО</span>
+                            <span>29.08.2025</span>
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 28: Відмітка про ознайомлення з документом -->
+                    <div class="req-item p-2 border-t border-slate-200" style="font-size: 11.5pt;" data-req="28">
+                        <span class="req-badge">Реквізит 28 • Відмітка про ознайомлення</span>
+                        <div>З наказом ознайомлена:</div>
+                        <div class="flex items-center gap-6 mt-1">
+                            <span class="handwritten-sign" style="font-size: 17pt;">Н. Бондаренко</span>
+                            <span>Наталія БОНДАРЕНКО</span>
+                            <span>02.09.2025</span>
+                        </div>
+                    </div>
+                `
+            },
+
+            dohovir: {
+                title: "Договір (організаційно-правовий документ двостороннього характеру)",
+                desc: "— містить гриф затвердження (16) з відступом 100 мм, підписи сторін на одному рівні (22) та відбитки печаток (23).",
+                html: `
+                    <!-- Реквізит 16: Гриф затвердження документа (відступ 100 мм від лівого поля) -->
+                    <div class="req-item dstu-grif-zatv mb-6" style="line-height: 1.35;" data-req="16">
+                        <span class="req-badge">Реквізит 16 • Гриф затвердження</span>
+                        <div>ЗАТВЕРДЖУЮ</div>
+                        <div>Директор Харківського ліцею № 45</div>
+                        <div class="flex items-end gap-3 my-1">
+                            <span class="handwritten-sign" style="font-size: 18pt;">О. Коваленко</span>
+                            <span>Олена КОВАЛЕНКО</span>
+                        </div>
+                        <div>01 вересня 2025 року</div>
+                    </div>
+
+                    <!-- Реквізит 09: Назва виду документа -->
+                    <div class="req-item text-center font-bold tracking-widest mb-1" style="font-size: 15pt;" data-req="09">
+                        <span class="req-badge">Реквізит 09 • Назва виду документа</span>
+                        ДОГОВІР
+                    </div>
+
+                    <!-- Реквізит 19: Заголовок до тексту документа -->
+                    <div class="req-item text-center font-bold mb-4" data-req="19">
+                        <span class="req-badge">Реквізит 19 • Заголовок до тексту</span>
+                        про надання послуг із супроводу системи електронного документообігу
+                    </div>
+
+                    <!-- Рядок з реквізитами 13 (Місце складення), 11 (Номер) та 10 (Дата) -->
+                    <div class="flex justify-between items-center mb-6">
+                        <div class="req-item px-1" data-req="13">
+                            <span class="req-badge">Реквізит 13 • Місце складення</span>
+                            м. Харків
+                        </div>
+                        <div class="req-item px-1 font-semibold" data-req="11">
+                            <span class="req-badge">Реквізит 11 • Реєстр. індекс</span>
+                            № 25/09-СЕД
+                        </div>
+                        <div class="req-item px-1" data-req="10">
+                            <span class="req-badge">Реквізит 10 • Дата документа</span>
+                            01.09.2025
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 20: Текст договору -->
+                    <div class="req-item mb-8 space-y-2.5" data-req="20">
+                        <span class="req-badge">Реквізит 20 • Текст документа</span>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            <strong>Харківський ліцей № 45 Харківської міської ради</strong> в особі директора Коваленко Олени Вікторівни, яка діє на підставі Статуту (далі — Замовник), з однієї сторони, та <strong>Товариство з обмеженою відповідальністю «СмартДокумент»</strong> в особі директора Ткаченка Максима Ігоровича, який діє на підставі Статуту (далі — Виконавець), з іншої сторони, уклали цей Договір про таке:
+                        </p>
+                        <div class="font-bold text-center pt-1">1. ПРЕДМЕТ ДОГОВОРУ</div>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            1.1. Виконавець зобов'язується надати Замовнику послуги з технічного адміністрування, інформаційного супроводу та оновлення модулів системи електронного документообігу (СЕД) відповідно до вимог ДСТУ 4163:2020, а Замовник зобов'язується прийняти та оплатити зазначені послуги.
+                        </p>
+                        <div class="font-bold text-center pt-1">2. ПРАВА ТА ОБОВ'ЯЗКИ СТОРІН</div>
+                        <p class="dstu-indent text-justify" style="line-height: 1.35;">
+                            2.1. Виконавець гарантує безперебійну роботу хмарного сервісу СЕД, захист персональних даних відповідно до чинного законодавства України та цілодобову консультаційну підтримку користувачів Замовника.
+                        </p>
+                        <div class="font-bold text-center pt-1">3. ЮРИДИЧНІ АДРЕСИ ТА БАНКІВСЬКІ РЕКВІЗИТИ СТОРІН</div>
+                        <div class="grid grid-cols-2 gap-6 pt-1" style="font-size: 11pt; line-height: 1.25;">
+                            <div>
+                                <strong>ЗАМОВНИК:</strong><br>
+                                Харківський ліцей № 45 ХМР<br>
+                                61002, м. Харків, вул. Свободи, 24<br>
+                                Код ЄДРПОУ 24356789
+                            </div>
+                            <div>
+                                <strong>ВИКОНАВЕЦЬ:</strong><br>
+                                ТОВ «СмартДокумент»<br>
+                                61058, м. Харків, пр. Незалежності, 10<br>
+                                Код ЄДРПОУ 39876543
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Реквізит 22 (Підписи сторін на одному рівні) та Реквізит 23 (Відбитки печаток) -->
+                    <div class="relative grid grid-cols-2 gap-6 pt-2">
+                        <!-- Ліва сторона -->
+                        <div class="relative">
+                            <div class="req-item p-1" data-req="22">
+                                <span class="req-badge">Реквізит 22 • Підпис</span>
+                                <div class="font-semibold mb-1">Від Замовника:</div>
+                                <div>Директор</div>
+                                <div class="flex items-end justify-between mt-3">
+                                    <span class="handwritten-sign">О. Коваленко</span>
+                                    <span>Олена КОВАЛЕНКО</span>
+                                </div>
+                            </div>
+                            <div class="req-item official-stamp absolute" style="width: 104px; height: 104px; top: 18px; left: 10px;" data-req="23">
+                                <span class="req-badge" style="transform: rotate(8deg);">Реквізит 23 • Печатка</span>
+                                <span>ХАРКІВСЬКИЙ ЛІЦЕЙ № 45</span>
+                                <span class="my-0.5 border-y border-blue-700/60">ЄДРПОУ 24356789</span>
+                            </div>
+                        </div>
+
+                        <!-- Права сторона -->
+                        <div class="relative">
+                            <div class="req-item p-1" data-req="22">
+                                <span class="req-badge">Реквізит 22 • Підпис</span>
+                                <div class="font-semibold mb-1">Від Виконавця:</div>
+                                <div>Директор</div>
+                                <div class="flex items-end justify-between mt-3">
+                                    <span class="handwritten-sign">М. Ткаченко</span>
+                                    <span>Максим ТКАЧЕНКО</span>
+                                </div>
+                            </div>
+                            <div class="req-item official-stamp absolute" style="width: 104px; height: 104px; top: 18px; left: 10px; border-color: rgba(15, 118, 110, 0.78); color: rgba(15, 118, 110, 0.85);" data-req="23">
+                                <span class="req-badge" style="transform: rotate(8deg);">Реквізит 23 • Печатка</span>
+                                <span>ТОВ «СМАРТДОКУМЕНТ»</span>
+                                <span class="my-0.5 border-y border-teal-700/60">ЄДРПОУ 39876543</span>
+                            </div>
+                        </div>
+                    </div>
+                `
+            }
+        };
+
+        // Посилання на DOM-елементи
+        const docContentEl = document.getElementById('document-content');
+        const docTitleLabel = document.getElementById('doc-title-label');
+        const docDescLabel = document.getElementById('doc-desc-label');
+        const tooltipEl = document.getElementById('dstu-tooltip');
+        const ttNumberEl = document.getElementById('tt-number');
+        const ttNameEl = document.getElementById('tt-name');
+        const ttRulesEl = document.getElementById('tt-rules');
+        const ttCloseBtn = document.getElementById('tt-close-btn');
+        const tabButtons = document.querySelectorAll('.tab-btn');
+        const btnNormalMode = document.getElementById('btn-normal-mode');
+        const btnHighlightMode = document.getElementById('btn-highlight-mode');
+
+        let activeReqElement = null;
+        let isTouchPinned = false;
+
+        /**
+         * Позиціонування спливаючого вікна поруч із курсором без виходу за межі вікна перегляду
+         */
+        function positionTooltip(clientX, clientY) {
+            const offset = 16;
+            const ttRect = tooltipEl.getBoundingClientRect();
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+
+            let left = clientX + offset;
+            let top = clientY + offset;
+
+            // Якщо виходить за правий край екрана — показуємо ліворуч від курсора
+            if (left + ttRect.width > vw - 12) {
+                left = clientX - ttRect.width - offset;
+            }
+            // Якщо все одно виходить ліворуч — притискаємо до краю з відступом
+            if (left < 12) {
+                left = 12;
+            }
+
+            // Якщо виходить за нижній край екрана — піднімаємо вгору над курсором
+            if (top + ttRect.height > vh - 12) {
+                top = clientY - ttRect.height - offset;
+            }
+            if (top < 12) {
+                top = 12;
+            }
+
+            tooltipEl.style.left = `${left}px`;
+            tooltipEl.style.top = `${top}px`;
+        }
+
+        /**
+         * Відображення інформації про реквізит у спливаючому вікні
+         */
+        function showTooltipForElement(reqEl, clientX, clientY) {
+            const reqCode = reqEl.getAttribute('data-req');
+            const info = REQUISITES_INFO[reqCode];
+            if (!info) return;
+
+            if (activeReqElement && activeReqElement !== reqEl) {
+                activeReqElement.classList.remove('active-req');
+            }
+            activeReqElement = reqEl;
+            activeReqElement.classList.add('active-req');
+
+            ttNumberEl.textContent = info.num;
+            ttNameEl.textContent = info.name;
+            ttRulesEl.innerHTML = info.rules;
+
+            tooltipEl.classList.add('visible');
+            tooltipEl.setAttribute('aria-hidden', 'false');
+            positionTooltip(clientX, clientY);
+        }
+
+        /**
+         * Приховування спливаючого вікна
+         */
+        function hideTooltip() {
+            if (activeReqElement) {
+                activeReqElement.classList.remove('active-req');
+                activeReqElement = null;
+            }
+            isTouchPinned = false;
+            tooltipEl.classList.remove('visible');
+            tooltipEl.setAttribute('aria-hidden', 'true');
+        }
+
+        /**
+         * Рендеринг обраного документа та прив'язка інтерактивних подій
+         */
+        function renderDocument(tabKey) {
+            const doc = DOCUMENTS[tabKey];
+            if (!doc) return;
+
+            hideTooltip();
+            docTitleLabel.textContent = doc.title;
+            docDescLabel.textContent = doc.desc;
+            docContentEl.innerHTML = doc.html;
+
+            // Додаємо слухачі подій для кожного реквізиту
+            const reqItems = docContentEl.querySelectorAll('.req-item');
+            reqItems.forEach((item) => {
+                // Наведення миші
+                item.addEventListener('mouseenter', (e) => {
+                    if (isTouchPinned) return;
+                    showTooltipForElement(item, e.clientX, e.clientY);
+                });
+
+                // Рух миші всередині реквізиту (плавне слідування вікна)
+                item.addEventListener('mousemove', (e) => {
+                    if (isTouchPinned) return;
+                    if (activeReqElement === item) {
+                        positionTooltip(e.clientX, e.clientY);
+                    }
+                });
+
+                // Вихід курсора з реквізиту
+                item.addEventListener('mouseleave', () => {
+                    if (isTouchPinned) return;
+                    hideTooltip();
+                });
+
+                // Клік / натискання (зручно для сенсорних екранів та планшетів)
+                item.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    isTouchPinned = true;
+                    showTooltipForElement(item, e.clientX, e.clientY);
+                });
+            });
+        }
+
+        // Перемикання вкладок
+        tabButtons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                tabButtons.forEach((b) => {
+                    b.classList.remove('active', 'bg-blue-600', 'text-white', 'shadow-sm');
+                    b.classList.add('text-slate-600', 'hover:bg-slate-100', 'hover:text-slate-900');
+                });
+                btn.classList.add('active', 'bg-blue-600', 'text-white', 'shadow-sm');
+                btn.classList.remove('text-slate-600', 'hover:bg-slate-100', 'hover:text-slate-900');
+
+                renderDocument(btn.getAttribute('data-tab'));
+            });
+        });
+
+        // Перемикачі режиму підсвічування всіх реквізитів
+        btnNormalMode.addEventListener('click', () => {
+            document.body.classList.remove('highlight-all');
+            btnNormalMode.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+            btnNormalMode.classList.remove('text-slate-600', 'hover:text-slate-900');
+            btnHighlightMode.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+            btnHighlightMode.classList.add('text-slate-600', 'hover:text-slate-900');
+        });
+
+        btnHighlightMode.addEventListener('click', () => {
+            document.body.classList.add('highlight-all');
+            btnHighlightMode.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+            btnHighlightMode.classList.remove('text-slate-600', 'hover:text-slate-900');
+            btnNormalMode.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+            btnNormalMode.classList.add('text-slate-600', 'hover:text-slate-900');
+        });
+
+        // Закриття закріпленої підказки при кліку поза реквізитом
+        document.addEventListener('click', () => {
+            if (isTouchPinned) {
+                hideTooltip();
+            }
+        });
+        ttCloseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            hideTooltip();
+        });
+
+        // Ініціалізація першої вкладки при завантаженні сторінки
+        window.addEventListener('DOMContentLoaded', () => {
+            renderDocument('zayava');
+        });
+    </script>
+</body>
+</html>
